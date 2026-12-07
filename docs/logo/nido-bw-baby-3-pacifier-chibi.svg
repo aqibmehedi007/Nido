@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#0A0A0A"/>
+  <!-- Bold vector line-art cute chibi baby with pacifier -->
+  <circle cx="116" cy="264" r="28" stroke="#FFFFFF" stroke-width="20"/>
+  <circle cx="396" cy="264" r="28" stroke="#FFFFFF" stroke-width="20"/>
+  <path d="M132 258C132 168 184 120 256 120C328 120 380 168 380 258C380 340 326 386 256 386C186 386 132 340 132 258Z" fill="#0A0A0A" stroke="#FFFFFF" stroke-width="22"/>
+  <!-- Twin cute sprout curls -->
+  <path d="M256 118C252 84 294 74 300 106" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round"/>
+  <path d="M254 118C246 92 216 86 212 108" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round"/>
+  <!-- Sweet bright symmetrical cartoon eyes -->
+  <circle cx="204" cy="236" r="22" fill="#FFFFFF"/>
+  <circle cx="308" cy="236" r="22" fill="#FFFFFF"/>
+  <circle cx="196" cy="228" r="6" fill="#0A0A0A"/>
+  <circle cx="300" cy="228" r="6" fill="#0A0A0A"/>
+  <!-- Clean minimal pacifier -->
+  <rect x="218" y="294" width="76" height="44" rx="22" fill="#FFFFFF"/>
+  <circle cx="256" cy="316" r="14" fill="#0A0A0A"/>
+  <circle cx="256" cy="346" r="20" stroke="#FFFFFF" stroke-width="12"/>
+</svg>

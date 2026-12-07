@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#0A0A0A"/>
+  <!-- Cradling protective "Nido" nest arc underneath -->
+  <path d="M96 300C120 390 184 426 256 426C328 426 392 390 416 300" stroke="#FFFFFF" stroke-width="26" stroke-linecap="round"/>
+  <!-- Cute baby ears -->
+  <circle cx="132" cy="248" r="28" fill="#FFFFFF"/>
+  <circle cx="380" cy="248" r="28" fill="#FFFFFF"/>
+  <circle cx="136" cy="248" r="11" fill="#0A0A0A"/>
+  <circle cx="376" cy="248" r="11" fill="#0A0A0A"/>
+  <!-- Chubby head -->
+  <path d="M142 246C142 162 190 116 256 116C322 116 370 162 370 246C370 320 320 364 256 364C192 364 142 320 142 246Z" fill="#FFFFFF"/>
+  <!-- Cute soft wave curl tuft -->
+  <path d="M238 122C240 80 296 74 302 108C306 126 286 138 272 128C288 120 284 102 266 108C254 112 252 122 252 122Z" fill="#FFFFFF"/>
+  <!-- Peaceful sleeping curved lashes -->
+  <path d="M178 238C190 258 220 258 232 238" stroke="#0A0A0A" stroke-width="14" stroke-linecap="round"/>
+  <path d="M280 238C292 258 322 258 334 238" stroke="#0A0A0A" stroke-width="14" stroke-linecap="round"/>
+  <!-- Tiny serene sleeping smile -->
+  <path d="M236 294C246 308 266 308 276 294" stroke="#0A0A0A" stroke-width="13" stroke-linecap="round"/>
+  <!-- Crisp monitor signal arcs top-right -->
+  <path d="M366 118C392 130 406 152 410 178" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round"/>
+  <path d="M396 88C430 106 448 136 452 172" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round"/>
+</svg>

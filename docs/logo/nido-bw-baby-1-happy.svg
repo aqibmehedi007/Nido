@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#0A0A0A"/>
+  <!-- Cute round baby ears -->
+  <circle cx="114" cy="272" r="34" fill="#FFFFFF"/>
+  <circle cx="398" cy="272" r="34" fill="#FFFFFF"/>
+  <circle cx="118" cy="272" r="14" fill="#0A0A0A"/>
+  <circle cx="394" cy="272" r="14" fill="#0A0A0A"/>
+  <!-- Soft chubby cheeks + head silhouette -->
+  <path d="M126 270C126 176 184 128 256 128C328 128 386 176 386 270C386 352 328 398 256 398C184 398 126 352 126 270Z" fill="#FFFFFF"/>
+  <!-- Signature swooping single baby hair curl -->
+  <path d="M236 132C236 86 296 76 306 112C312 132 288 148 272 136C290 128 286 106 266 112C254 116 252 128 252 132Z" fill="#FFFFFF"/>
+  <!-- Big glossy cartoon eyes -->
+  <circle cx="204" cy="256" r="24" fill="#0A0A0A"/>
+  <circle cx="308" cy="256" r="24" fill="#0A0A0A"/>
+  <circle cx="212" cy="247" r="8" fill="#FFFFFF"/>
+  <circle cx="316" cy="247" r="8" fill="#FFFFFF"/>
+  <circle cx="195" cy="264" r="3.5" fill="#FFFFFF"/>
+  <circle cx="299" cy="264" r="3.5" fill="#FFFFFF"/>
+  <!-- Pure B&W rosy cheek dimples -->
+  <path d="M158 296C166 288 182 288 190 296" stroke="#0A0A0A" stroke-width="8" stroke-linecap="round"/>
+  <path d="M322 296C330 288 346 288 354 296" stroke="#0A0A0A" stroke-width="8" stroke-linecap="round"/>
+  <!-- Cheerful cartoon smile -->
+  <path d="M222 310C234 336 278 336 290 310" stroke="#0A0A0A" stroke-width="15" stroke-linecap="round"/>
+</svg>

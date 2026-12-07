@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#0A0A0A"/>
+  <!-- Outer broken geometric cradle ring (DroidHost Grok-slash family) -->
+  <path d="M256 106C166 106 96 176 96 266C96 346 164 408 256 408C348 408 416 346 416 266" stroke="#F8FAFC" stroke-width="44" stroke-linecap="round"/>
+  <!-- Negative-space orbital cutout slash -->
+  <path d="M84 366L424 134L444 164L104 396Z" fill="#0A0A0A"/>
+  <path d="M108 352L404 150" stroke="#F8FAFC" stroke-width="18" stroke-linecap="round"/>
+  <!-- Optical baby-monitor iris core -->
+  <circle cx="256" cy="264" r="56" fill="#0A0A0A"/>
+  <circle cx="256" cy="264" r="38" fill="#14B8A6"/>
+  <circle cx="272" cy="248" r="10" fill="#FFFFFF"/>
+</svg>

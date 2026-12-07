@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="nidoRibbon" x1="116" y1="116" x2="396" y2="396" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F8FAFC"/>
+      <stop offset="1" stop-color="#CBD5E1"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#0A0A0A"/>
+  <!-- Minimalist geometric folded "N" ribbon (VSCode / Linear fold aesthetic) -->
+  <path d="M132 376V136H188L324 316V136H380V376H324L188 196V376H132Z" fill="url(#nidoRibbon)"/>
+  <!-- Negative-space cut + glowing emerald-teal guard dot -->
+  <circle cx="256" cy="256" r="48" fill="#0A0A0A"/>
+  <circle cx="256" cy="256" r="30" fill="#14B8A6"/>
+  <circle cx="268" cy="244" r="8" fill="#FFFFFF"/>
+</svg>

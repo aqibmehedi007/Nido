@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="nidoIris" x1="190" y1="180" x2="322" y2="312" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#38BDF8"/>
+      <stop offset="1" stop-color="#14B8A6"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#080B12"/>
+  <!-- Left & right cradling crescent wings forming "N" nest silhouette -->
+  <path d="M130 144C130 286 196 374 282 396C204 352 178 272 178 164L130 144Z" fill="#F8FAFC"/>
+  <path d="M382 144C382 286 316 374 230 396C308 352 334 272 334 164L382 144Z" fill="#94A3B8"/>
+  <!-- Night-vision sonar ring -->
+  <path d="M188 140C226 112 286 112 324 140" stroke="#38BDF8" stroke-width="18" stroke-linecap="round"/>
+  <!-- Central Aperture Core -->
+  <circle cx="256" cy="246" r="64" fill="#080B12"/>
+  <circle cx="256" cy="246" r="46" fill="url(#nidoIris)"/>
+  <circle cx="274" cy="228" r="12" fill="#FFFFFF"/>
+</svg>

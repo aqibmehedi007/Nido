@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#0E0E0E"/>
+  <!-- Isometric geometric prism shell matching DroidHost Cursor Cube -->
+  <polygon points="256,88 408,176 256,264 104,176" fill="#F5F5F5"/>
+  <polygon points="104,176 256,264 256,424 104,336" fill="#8C939A"/>
+  <polygon points="408,176 408,336 256,424 256,264" fill="#3F444A"/>
+  <!-- Deep cradle prism cutout + luminous monitor lens -->
+  <polygon points="256,156 348,210 256,264 164,210" fill="#0E0E0E"/>
+  <circle cx="256" cy="242" r="52" fill="#0E0E0E"/>
+  <circle cx="256" cy="242" r="34" fill="#14B8A6"/>
+  <circle cx="268" cy="230" r="9" fill="#FFFFFF"/>
+  <polygon points="256,296 312,328 256,386 256,296" fill="#38BDF8"/>
+</svg>
