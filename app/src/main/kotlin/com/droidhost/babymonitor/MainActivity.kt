@@ -763,7 +763,7 @@ private fun BiometricGateScreen(
                 ) {
                   Box(
                     modifier = Modifier
-                      .fillMaxWidth((lockoutSec / 60f).coerceIn(0f, 1f))
+                      .fillMaxWidth((lockoutSec / 5f).coerceIn(0f, 1f))
                       .height(5.dp)
                       .clip(CircleShape)
                       .background(NidoErrorText),

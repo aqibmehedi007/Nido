@@ -12,6 +12,8 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import com.droidhost.babymonitor.crypto.DerivedMonitorKeys
 import com.droidhost.babymonitor.crypto.MonitorE2EE
@@ -24,6 +26,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -94,6 +98,7 @@ data class LiveMonitorState(
 )
 
 private class RateLimitLockoutException(message: String, val remainingSec: Int) : RuntimeException(message)
+private class AuthFatalException(message: String) : IllegalStateException(message)
 
 class MonitorSessionClient(private val ctx: Context) {
   companion object {
@@ -103,10 +108,11 @@ class MonitorSessionClient(private val ctx: Context) {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val http = OkHttpClient.Builder()
-    .connectTimeout(8, TimeUnit.SECONDS)
-    .readTimeout(20, TimeUnit.SECONDS)
+    .connectTimeout(10, TimeUnit.SECONDS)
+    .readTimeout(25, TimeUnit.SECONDS)
     .writeTimeout(15, TimeUnit.SECONDS)
-    .pingInterval(4, TimeUnit.SECONDS)
+    .pingInterval(25, TimeUnit.SECONDS)
+    .retryOnConnectionFailure(true)
     .build()
 
   private val unlockHttp = http.newBuilder()
@@ -114,8 +120,8 @@ class MonitorSessionClient(private val ctx: Context) {
     .build()
 
   private val quickProbeHttp = OkHttpClient.Builder()
-    .connectTimeout(1600, TimeUnit.MILLISECONDS)
-    .readTimeout(1600, TimeUnit.MILLISECONDS)
+    .connectTimeout(1200, TimeUnit.MILLISECONDS)
+    .readTimeout(1200, TimeUnit.MILLISECONDS)
     .build()
 
   private val _state = MutableStateFlow(LiveMonitorState())
@@ -124,6 +130,7 @@ class MonitorSessionClient(private val ctx: Context) {
   private var connectJob: Job? = null
   private var statsJob: Job? = null
   private var healthJob: Job? = null
+  private var reconnectJob: Job? = null
 
   private val lockObj = Any()
   @Volatile private var activeBaseUrl: String = ""
@@ -131,6 +138,10 @@ class MonitorSessionClient(private val ctx: Context) {
   @Volatile private var monitorToken: String = ""
   @Volatile private var derivedKeys: DerivedMonitorKeys? = null
   @Volatile private var webSocket: WebSocket? = null
+  @Volatile private var manualLockRequested: Boolean = false
+  @Volatile private var reconnectAttempt: Int = 0
+  private val framesArrivedOnWs = AtomicBoolean(false)
+  private var reconnectAction: (() -> Unit)? = null
 
   private val lastVideoSeq = AtomicLong(-1L)
   private val lastAudioSeq = AtomicLong(-1L)
@@ -180,28 +191,32 @@ class MonitorSessionClient(private val ctx: Context) {
     preferredQuality: String,
     soundAlertPct: Int,
   ) {
+    manualLockRequested = false
+    reconnectAttempt = 0
+    reconnectAction = { connectAndStream(profile, password, masterKey, preferredQuality, soundAlertPct) }
     launchSessionFlow {
-      val (resolvedBase, routeTag) = resolveBestBaseUrl(profile)
-      activeBaseUrl = resolvedBase
-      _state.value = _state.value.copy(activeUrl = resolvedBase, routeLabel = routeTag)
-      appendActivity("info", "Connecting to Nursery", "Route: $routeTag ($resolvedBase)")
+      executeWithRouteFallback(profile) { resolvedBase, routeTag ->
+        activeBaseUrl = resolvedBase
+        _state.value = _state.value.copy(activeUrl = resolvedBase, routeLabel = routeTag)
+        appendActivity("info", "Connecting to Nursery", "Route: $routeTag ($resolvedBase)")
 
-      val loginBody = JSONObject()
-        .put("password", password)
-        .put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
-        .toString()
-      val loginJson = postJson("${resolvedBase}api/monitor-app/login", loginBody, null)
-      val bearer = loginJson.optString("token")
-      require(bearer.isNotEmpty()) { loginJson.optString("error", "Missing monitor token") }
-      appBearerToken = bearer
+        val loginBody = JSONObject()
+          .put("password", password)
+          .put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
+          .toString()
+        val loginJson = postJson("${resolvedBase}api/monitor-app/login", loginBody, null)
+        val bearer = loginJson.optString("token")
+        require(bearer.isNotEmpty()) { loginJson.optString("error", "Missing monitor token") }
+        appBearerToken = bearer
 
-      performUnlockAndOpenStream(
-        resolvedBase = resolvedBase,
-        bearer = bearer,
-        preferredQuality = preferredQuality,
-        soundAlertPct = soundAlertPct,
-      ) { saltB64, iterations ->
-        MonitorE2EE.deriveKeys(masterKey, saltB64, iterations)
+        performUnlockAndOpenStream(
+          resolvedBase = resolvedBase,
+          bearer = bearer,
+          preferredQuality = preferredQuality,
+          soundAlertPct = soundAlertPct,
+        ) { saltB64, iterations ->
+          MonitorE2EE.deriveKeys(masterKey, saltB64, iterations)
+        }
       }
     }
   }
@@ -226,31 +241,35 @@ class MonitorSessionClient(private val ctx: Context) {
       )
       return
     }
+    manualLockRequested = false
+    reconnectAttempt = 0
+    reconnectAction = { connectWithCredentialAndStream(profile, creds, preferredQuality, soundAlertPct, onCredentialRevoked) }
     launchSessionFlow(onRevoked = onCredentialRevoked) {
-      val (resolvedBase, routeTag) = resolveBestBaseUrl(profile)
-      activeBaseUrl = resolvedBase
-      _state.value = _state.value.copy(activeUrl = resolvedBase, routeLabel = routeTag)
-      appendActivity("info", "Unlocking paired nursery", "Route: $routeTag ($resolvedBase)")
+      executeWithRouteFallback(profile) { resolvedBase, routeTag ->
+        activeBaseUrl = resolvedBase
+        _state.value = _state.value.copy(activeUrl = resolvedBase, routeLabel = routeTag)
+        appendActivity("info", "Unlocking paired nursery", "Route: $routeTag ($resolvedBase)")
 
-      val loginBody = JSONObject()
-        .put("credential", creds.credential)
-        .put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
-        .toString()
-      val loginJson = postJson("${resolvedBase}api/monitor-app/login", loginBody, null)
-      val bearer = loginJson.optString("token")
-      require(bearer.isNotEmpty()) { loginJson.optString("error", "Missing monitor token") }
-      appBearerToken = bearer
+        val loginBody = JSONObject()
+          .put("credential", creds.credential)
+          .put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
+          .toString()
+        val loginJson = postJson("${resolvedBase}api/monitor-app/login", loginBody, null)
+        val bearer = loginJson.optString("token")
+        require(bearer.isNotEmpty()) { loginJson.optString("error", "Missing monitor token") }
+        appBearerToken = bearer
 
-      performUnlockAndOpenStream(
-        resolvedBase = resolvedBase,
-        bearer = bearer,
-        preferredQuality = preferredQuality,
-        soundAlertPct = soundAlertPct,
-      ) { saltB64, iterations ->
-        if (creds.authKeyB64.isNotEmpty() && creds.encKeyB64.isNotEmpty()) {
-          MonitorE2EE.fromBase64Keys(creds.authKeyB64, creds.encKeyB64)
-        } else {
-          MonitorE2EE.deriveKeys(creds.masterKey, saltB64, iterations)
+        performUnlockAndOpenStream(
+          resolvedBase = resolvedBase,
+          bearer = bearer,
+          preferredQuality = preferredQuality,
+          soundAlertPct = soundAlertPct,
+        ) { saltB64, iterations ->
+          if (creds.authKeyB64.isNotEmpty() && creds.encKeyB64.isNotEmpty()) {
+            MonitorE2EE.fromBase64Keys(creds.authKeyB64, creds.encKeyB64)
+          } else {
+            MonitorE2EE.deriveKeys(creds.masterKey, saltB64, iterations)
+          }
         }
       }
     }
@@ -273,59 +292,81 @@ class MonitorSessionClient(private val ctx: Context) {
       resolvedEncKeyB64: String,
     ) -> Unit,
   ) {
+    manualLockRequested = false
+    reconnectAttempt = 0
+    reconnectAction = null
     launchSessionFlow {
-      val (resolvedBase, routeTag) = resolveBestBaseUrl(profile)
-      activeBaseUrl = resolvedBase
-      _state.value = _state.value.copy(
-        activeUrl = resolvedBase,
-        routeLabel = routeTag,
-        connectingDetail = "Decrypting nursery credentials cleanly...",
-      )
-      appendActivity("info", "Claiming encrypted QR link", "Route: $routeTag ($resolvedBase)")
+      executeWithRouteFallback(profile) { resolvedBase, routeTag ->
+        activeBaseUrl = resolvedBase
+        _state.value = _state.value.copy(
+          activeUrl = resolvedBase,
+          routeLabel = routeTag,
+          connectingDetail = "Decrypting nursery credentials cleanly...",
+        )
+        appendActivity("info", "Claiming encrypted QR link", "Route: $routeTag ($resolvedBase)")
 
-      val claimBody = JSONObject()
-        .put("claimCode", claimCode)
-        .put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
-        .toString()
-      val claimJson = postJson("${resolvedBase}api/monitor-app/claim", claimBody, null)
-      val bearer = claimJson.optString("token")
-      val cred = claimJson.optString("credential")
-      require(bearer.isNotEmpty() && cred.isNotEmpty()) {
-        claimJson.optString("error", "Failed claiming encrypted QR ticket")
-      }
-      appBearerToken = bearer
+        val claimBody = JSONObject()
+          .put("claimCode", claimCode)
+          .put("deviceName", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
+          .toString()
+        val claimJson = postJson("${resolvedBase}api/monitor-app/claim", claimBody, null)
+        val bearer = claimJson.optString("token")
+        val cred = claimJson.optString("credential")
+        require(bearer.isNotEmpty() && cred.isNotEmpty()) {
+          claimJson.optString("error", "Failed claiming encrypted QR ticket")
+        }
+        appBearerToken = bearer
 
-      var finalAuthB64 = authKeyB64
-      var finalEncB64 = encKeyB64
-      var finalName = profile.deviceName
-      var finalBaseUrl = profile.baseUrl
-      var finalLocalUrl = profile.localUrl
+        var finalAuthB64 = authKeyB64
+        var finalEncB64 = encKeyB64
+        var finalName = profile.deviceName
+        var finalBaseUrl = profile.baseUrl
+        var finalLocalUrl = profile.localUrl
 
-      val encBundle = claimJson.optString("encryptedBundle", "").trim()
-      if (encBundle.isNotEmpty() && pairKeyB64Url.isNotEmpty()) {
-        val dec = NidoQrCrypto.decryptClaimBundle(encBundle, pairKeyB64Url)
-        finalAuthB64 = dec.authKeyB64
-        finalEncB64 = dec.encKeyB64
-        if (dec.deviceName.isNotEmpty()) finalName = dec.deviceName
-        if (dec.baseUrl.isNotEmpty()) finalBaseUrl = dec.baseUrl
-        if (dec.localUrl.isNotEmpty()) finalLocalUrl = dec.localUrl
-      }
+        val encBundle = claimJson.optString("encryptedBundle", "").trim()
+        if (encBundle.isNotEmpty() && pairKeyB64Url.isNotEmpty()) {
+          val dec = NidoQrCrypto.decryptClaimBundle(encBundle, pairKeyB64Url)
+          finalAuthB64 = dec.authKeyB64
+          finalEncB64 = dec.encKeyB64
+          if (dec.deviceName.isNotEmpty()) finalName = dec.deviceName
+          if (dec.baseUrl.isNotEmpty()) finalBaseUrl = dec.baseUrl
+          if (dec.localUrl.isNotEmpty()) finalLocalUrl = dec.localUrl
+        }
 
-      withContext(Dispatchers.Main) {
-        onCredentialClaimed(cred, finalName, finalBaseUrl, finalLocalUrl, finalAuthB64, finalEncB64)
-      }
+        withContext(Dispatchers.Main) {
+          onCredentialClaimed(cred, finalName, finalBaseUrl, finalLocalUrl, finalAuthB64, finalEncB64)
+        }
 
-      if (finalAuthB64.isEmpty() || finalEncB64.isEmpty()) {
-        error("Pairing ticket claimed without E2EE keys. Generate the QR from DroidHost phone or unlocked Web Panel.")
-      }
+        if (finalAuthB64.isEmpty() || finalEncB64.isEmpty()) {
+          throw AuthFatalException("Pairing ticket claimed without E2EE keys. Generate the QR from DroidHost phone or unlocked Web Panel.")
+        }
 
-      performUnlockAndOpenStream(
-        resolvedBase = resolvedBase,
-        bearer = bearer,
-        preferredQuality = preferredQuality,
-        soundAlertPct = soundAlertPct,
-      ) { _, _ ->
-        MonitorE2EE.fromBase64Keys(finalAuthB64, finalEncB64)
+        val freshProfile = profile.copy(
+          deviceName = finalName.ifEmpty { profile.deviceName },
+          baseUrl = finalBaseUrl.ifEmpty { profile.baseUrl },
+          localUrl = finalLocalUrl.ifEmpty { profile.localUrl },
+        )
+        reconnectAction = {
+          connectWithCredentialAndStream(
+            profile = freshProfile,
+            creds = UnsealedCredentials(
+              credential = cred,
+              authKeyB64 = finalAuthB64,
+              encKeyB64 = finalEncB64,
+            ),
+            preferredQuality = preferredQuality,
+            soundAlertPct = soundAlertPct,
+          )
+        }
+
+        performUnlockAndOpenStream(
+          resolvedBase = resolvedBase,
+          bearer = bearer,
+          preferredQuality = preferredQuality,
+          soundAlertPct = soundAlertPct,
+        ) { _, _ ->
+          MonitorE2EE.fromBase64Keys(finalAuthB64, finalEncB64)
+        }
       }
     }
   }
@@ -435,11 +476,20 @@ class MonitorSessionClient(private val ctx: Context) {
     openMonitorWebSocket(resolvedBase, bearer, monTok, keys, soundAlertPct, preferredQuality)
   }
 
-  private fun resolveBestBaseUrl(profile: PairedProfileConfig): Pair<String, String> {
+  private fun isWifiOrEthernetActive(): Boolean {
+    return runCatching {
+      val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+      val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+      caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }.getOrDefault(false)
+  }
+
+  private suspend fun resolveCandidateRoutes(profile: PairedProfileConfig): List<Pair<String, String>> {
     val pub = SecureVault.normalizeBaseUrl(profile.baseUrl)
     val lan = SecureVault.normalizeBaseUrl(profile.localUrl)
 
-    fun isReachable(base: String): Boolean {
+    fun probeHealth(base: String): Boolean {
       if (base.isEmpty()) return false
       return runCatching {
         val req = Request.Builder().url("${base}api/health").get().build()
@@ -450,22 +500,71 @@ class MonitorSessionClient(private val ctx: Context) {
     return when (profile.routePreference) {
       "lan_only" -> {
         require(lan.isNotEmpty() || pub.isNotEmpty()) { "No LAN or server URL paired yet." }
-        (lan.ifEmpty { pub }) to "Direct LAN"
+        listOf((lan.ifEmpty { pub }) to "Direct LAN")
       }
       "public_only" -> {
         require(pub.isNotEmpty()) { "No public portal URL configured." }
-        pub to "Encrypted Tunnel"
+        listOf(pub to "Encrypted Tunnel")
       }
       else -> {
-        if (lan.isNotEmpty() && isReachable(lan)) {
-          lan to "Direct Home Wi-Fi"
-        } else if (pub.isNotEmpty()) {
-          pub to "Cloudflare HTTPS"
+        val onWifi = isWifiOrEthernetActive()
+        if (!onWifi) {
+          // On Mobile Data, go straight to Cloudflare HTTPS without wasting timeout on private LAN IPs.
+          if (pub.isNotEmpty()) listOf(pub to "Cloudflare HTTPS")
+          else if (lan.isNotEmpty()) listOf(lan to "Direct Home Wi-Fi")
+          else error("No paired DroidHost URL found. Scan Pairing QR first.")
         } else {
-          error("No paired DroidHost URL found. Scan Pairing QR first.")
+          coroutineScope {
+            val lanProbe = if (lan.isNotEmpty()) async { probeHealth(lan) } else null
+            val pubProbe = if (pub.isNotEmpty()) async { probeHealth(pub) } else null
+            val lanOk = lanProbe?.await() ?: false
+            val pubOk = pubProbe?.await() ?: false
+
+            val out = ArrayList<Pair<String, String>>(2)
+            if (lanOk) {
+              out += (lan to "Direct Home Wi-Fi")
+              if (pub.isNotEmpty() && pub != lan) out += (pub to "Cloudflare HTTPS")
+            } else if (pubOk) {
+              out += (pub to "Cloudflare HTTPS")
+              if (lan.isNotEmpty() && lan != pub) out += (lan to "Direct Home Wi-Fi")
+            } else {
+              // Both fast probes missed (e.g. cold tunnel handshake); still attempt full login timeouts on both!
+              if (lan.isNotEmpty()) out += (lan to "Direct Home Wi-Fi")
+              if (pub.isNotEmpty() && pub != lan) out += (pub to "Cloudflare HTTPS")
+            }
+            if (out.isEmpty()) error("No paired DroidHost URL found. Scan Pairing QR first.")
+            out
+          }
         }
       }
     }
+  }
+
+  private suspend fun executeWithRouteFallback(
+    profile: PairedProfileConfig,
+    attempt: suspend (resolvedBase: String, routeTag: String) -> Unit,
+  ) {
+    val routes = resolveCandidateRoutes(profile)
+    var lastErr: Throwable? = null
+    for ((idx, pair) in routes.withIndex()) {
+      try {
+        attempt(pair.first, pair.second)
+        return
+      } catch (e: RateLimitLockoutException) {
+        throw e
+      } catch (e: CredentialRevokedException) {
+        throw e
+      } catch (e: AuthFatalException) {
+        throw e
+      } catch (t: Throwable) {
+        lastErr = t
+        if (idx < routes.lastIndex) {
+          appendActivity("info", "Route Fallback", "${pair.second} failed (${t.message ?: "timeout"}); trying ${routes[idx + 1].second}")
+          _state.value = _state.value.copy(connectingDetail = "Switching to ${routes[idx + 1].second}...")
+        }
+      }
+    }
+    throw (lastErr ?: IllegalStateException("Unable to reach DroidHost over Wi-Fi or Internet."))
   }
 
   private fun openMonitorWebSocket(
@@ -489,6 +588,7 @@ class MonitorSessionClient(private val ctx: Context) {
     lastVideoSeq.set(-1L)
     lastAudioSeq.set(-1L)
     pttSeq.set(0L)
+    framesArrivedOnWs.set(false)
 
     val ws = http.newWebSocket(
       req,
@@ -503,6 +603,7 @@ class MonitorSessionClient(private val ctx: Context) {
             phase = "live",
             authenticated = true,
             errorMessage = "",
+            connectingDetail = "Waking up nursery camera...",
             connectedSince = since,
           )
           appendActivity("info", "Live Stream Unlocked", "E2EE AES-256-GCM active")
@@ -523,6 +624,11 @@ class MonitorSessionClient(private val ctx: Context) {
                 quality = st.optString("quality", _state.value.quality),
               )
             }
+            "camera_error" -> {
+              val err = obj.optString("error", "Camera sensor failed to wake on host")
+              _state.value = _state.value.copy(connectingDetail = err)
+              appendActivity("security", "Camera Wake Issue", err)
+            }
             "device_offline" -> {
               _state.value = _state.value.copy(
                 phase = "error",
@@ -542,6 +648,8 @@ class MonitorSessionClient(private val ctx: Context) {
             if (dec.seq <= lastVideoSeq.get()) return
             lastVideoSeq.set(dec.seq)
             val bmp = BitmapFactory.decodeByteArray(dec.payload, 0, dec.payload.size) ?: return
+            framesArrivedOnWs.set(true)
+            reconnectAttempt = 0
             frameCounter.incrementAndGet()
             if (videoRecorder.isRecording()) {
               videoRecorder.onVideoFrame(bmp)
@@ -550,6 +658,7 @@ class MonitorSessionClient(private val ctx: Context) {
               latestFrame = bmp,
               latencyMs = lat,
               phase = "live",
+              connectingDetail = "",
             )
           } else if (dec.type == MonitorE2EE.FRAME_AUDIO) {
             if (dec.seq <= lastAudioSeq.get()) return
@@ -566,7 +675,7 @@ class MonitorSessionClient(private val ctx: Context) {
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-          if (_state.value.phase == "live") {
+          if (_state.value.phase == "live" && !manualLockRequested) {
             _state.value = _state.value.copy(
               phase = "locked",
               authenticated = false,
@@ -578,7 +687,27 @@ class MonitorSessionClient(private val ctx: Context) {
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
           val msg = t.message ?: "WebSocket connection closed"
-          if (_state.value.phase != "locked") {
+          if (this@MonitorSessionClient.webSocket !== webSocket) return
+          if (!manualLockRequested && _state.value.phase == "live" && reconnectAction != null && reconnectAttempt < 3) {
+            reconnectAttempt++
+            val attemptNo = reconnectAttempt
+            appendActivity("info", "Auto-Reconnecting ($attemptNo/3)", msg)
+            disconnectInternal(notifyServer = false, resetPhase = "connecting")
+            _state.value = _state.value.copy(
+              phase = "connecting",
+              connectingDetail = "Reconnecting stream ($attemptNo/3)...",
+              errorMessage = "",
+            )
+            reconnectJob?.cancel()
+            reconnectJob = scope.launch {
+              delay(1_500L)
+              if (!manualLockRequested) {
+                withContext(Dispatchers.Main) { reconnectAction?.invoke() }
+              }
+            }
+            return
+          }
+          if (_state.value.phase != "locked" && !manualLockRequested) {
             _state.value = _state.value.copy(
               phase = "error",
               errorMessage = msg,
@@ -598,8 +727,11 @@ class MonitorSessionClient(private val ctx: Context) {
   private fun startMetersAndHealthLoops(baseUrl: String, bearer: String) {
     statsJob?.cancel()
     statsJob = scope.launch {
+      var noFrameSec = 0
+      var secTick = 0
       while (isActive && _state.value.phase == "live") {
         delay(1000)
+        secTick++
         val f = frameCounter.getAndSet(0)
         val b = bytesCounter.getAndSet(0L)
         _state.value = _state.value.copy(
@@ -607,8 +739,39 @@ class MonitorSessionClient(private val ctx: Context) {
           kbps = ((b * 8L) / 1000L).toInt(),
           recordingSec = if (videoRecorder.isRecording()) _state.value.recordingSec + 1 else 0,
         )
-        runCatching {
-          webSocket?.send("""{"type":"heartbeat"}""")
+        if (secTick % 3 == 0) {
+          runCatching {
+            webSocket?.send("""{"type":"heartbeat"}""")
+          }
+        }
+        if (!framesArrivedOnWs.get()) {
+          noFrameSec++
+          when (noFrameSec) {
+            3 -> {
+              runCatching { webSocket?.send("""{"type":"wake_camera"}""") }
+              _state.value = _state.value.copy(connectingDetail = "Waking nursery camera...")
+            }
+            7 -> {
+              runCatching { webSocket?.send("""{"type":"wake_camera"}""") }
+              _state.value = _state.value.copy(connectingDetail = "Retrying camera sensor wake...")
+              appendActivity("info", "Camera Wake Retry", "Sent second wake trigger to DroidHost")
+            }
+            13 -> {
+              if (!manualLockRequested && reconnectAction != null && reconnectAttempt < 3) {
+                reconnectAttempt++
+                appendActivity("info", "Reconnecting Video ($reconnectAttempt/3)", "No video frames after 13s")
+                disconnectInternal(notifyServer = false, resetPhase = "connecting")
+                _state.value = _state.value.copy(connectingDetail = "Refreshing nursery link ($reconnectAttempt/3)...")
+                delay(1000L)
+                if (!manualLockRequested) {
+                  withContext(Dispatchers.Main) { reconnectAction?.invoke() }
+                }
+                return@launch
+              }
+            }
+          }
+        } else {
+          noFrameSec = 0
         }
       }
     }
@@ -738,6 +901,10 @@ class MonitorSessionClient(private val ctx: Context) {
    * and wipes all encryption keys from RAM so DroidHost camera shuts down immediately.
    */
   fun lockAndDisconnect(reason: String = "locked_by_parent") {
+    manualLockRequested = true
+    reconnectAction = null
+    reconnectAttempt = 0
+    reconnectJob?.cancel()
     connectJob?.cancel()
     disconnectInternal(notifyServer = true, resetPhase = "locked")
     _state.value = _state.value.copy(
@@ -924,7 +1091,10 @@ class MonitorSessionClient(private val ctx: Context) {
         .find(errMsg)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { lockRem = it }
     }
     if (lockRem > 0 || code == 429) {
-      throw RateLimitLockoutException(errMsg, if (lockRem > 0) lockRem else 60)
+      throw RateLimitLockoutException(errMsg, if (lockRem > 0) lockRem else 5)
+    }
+    if (code == 401 || code == 403) {
+      throw AuthFatalException(errMsg)
     }
     error(errMsg)
   }
@@ -956,6 +1126,9 @@ class MonitorSessionClient(private val ctx: Context) {
   }
 
   fun shutdown() {
+    manualLockRequested = true
+    reconnectAction = null
+    reconnectJob?.cancel()
     disconnectInternal(notifyServer = true, resetPhase = "locked")
     videoRecorder.release()
   }

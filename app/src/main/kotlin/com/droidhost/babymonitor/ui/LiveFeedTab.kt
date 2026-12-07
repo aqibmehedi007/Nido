@@ -293,7 +293,11 @@ fun LiveFeedTab(
       } else {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
           Text("Connecting video...", color = Color(0xFF94A3B8), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-          Text("Waking up nursery camera gently", color = Color(0xFF5EEAD4), fontSize = 12.sp)
+          Text(
+            state.connectingDetail.ifEmpty { "Waking up nursery camera gently" },
+            color = Color(0xFF5EEAD4),
+            fontSize = 12.sp,
+          )
         }
       }
 
