@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Videocam
@@ -643,17 +644,17 @@ private fun NidoTopAppBar(
         if (onLockClick != null) {
           Surface(
             shape = RoundedCornerShape(14.dp),
-            color = NidoSurfaceElevated,
-            border = BorderStroke(1.dp, NidoBorderStrong),
+            color = NidoErrorBg,
+            border = BorderStroke(1.dp, NidoErrorBorder),
             onClick = onLockClick,
           ) {
             Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+              modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-              Icon(Icons.Rounded.Lock, contentDescription = "Lock Cam", tint = NidoErrorText, modifier = Modifier.size(14.dp))
-              Text("Lock Cam", color = NidoErrorText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+              Icon(Icons.Rounded.PowerSettingsNew, contentDescription = "End Session", tint = NidoErrorText, modifier = Modifier.size(14.dp))
+              Text("End Session", color = NidoErrorText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
           }
         }

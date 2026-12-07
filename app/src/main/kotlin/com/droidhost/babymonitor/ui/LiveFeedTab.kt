@@ -508,9 +508,9 @@ fun LiveFeedTab(
           )
           QuickToolItem(
             icon = Icons.Rounded.Lock,
-            label = "Sleep",
+            label = "End",
             tint = NidoErrorText,
-            onClick = { client.lockAndDisconnect("sleep_button") },
+            onClick = { client.lockAndDisconnect("end_session_button") },
           )
         }
 
